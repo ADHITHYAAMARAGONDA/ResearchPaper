@@ -26,7 +26,8 @@ wbcd_raw <- read.csv("data.csv", stringsAsFactors = FALSE)
 cat("Rows:", nrow(wbcd_raw), "\n")
 cat("Cols:", ncol(wbcd_raw), "\n")
 View(wbcd_raw)
-# ── SECTION 1: LOAD LIBRARIES ───────────────────────────────
+
+
 library(caret)          # unified ML training framework
 library(e1071)          # SVM support
 library(rpart)          # Decision Tree
@@ -40,23 +41,16 @@ library(reshape2)       # data reshaping for heatmaps
 
 set.seed(123)           # reproducibility — required for publication
 
-# ============================================================
-# SECTION 2: DATA LOADING & CLEANING
-# ============================================================
-
-# ── 2.1 Load raw data ───────────────────────────────────────
  
+
+  
 cat("=== RAW DATA DIMENSIONS ===\n")
 cat("Rows:", nrow(wbcd_raw), "| Cols:", ncol(wbcd_raw), "\n")
 # Expected: 569 rows x 33 cols
 
-# ── 2.2 Remove ID column (col 1) ────────────────────────────
-# ID is a patient identifier — not a predictor variable
-wbcd <- wbcd_raw[, -1]
+ wbcd <- wbcd_raw[, -1]
 
-# ── 2.3 Remove empty trailing column (col 33 artifact) ──────
-# Your CSV file has an empty unnamed column at position 33
-# This is a file artifact and must be removed before analysis
+ 
 empty_cols <- sapply(wbcd, function(x) all(is.na(x) | x == ""))
 wbcd <- wbcd[, !empty_cols]
 
@@ -64,31 +58,22 @@ cat("\n=== AFTER CLEANING ===\n")
 cat("Rows:", nrow(wbcd), "| Cols:", ncol(wbcd), "\n")
 # Expected: 569 rows x 31 cols (diagnosis + 30 features)
 
-# ── 2.4 Convert diagnosis to factor ─────────────────────────
-wbcd$diagnosis <- factor(wbcd$diagnosis,
+ wbcd$diagnosis <- factor(wbcd$diagnosis,
                          levels = c("B", "M"),
                          labels = c("Benign", "Malignant"))
 
-# ── 2.5 Verify dataset integrity ────────────────────────────
-cat("\n=== DATASET VERIFICATION ===\n")
+ cat("\n=== DATASET VERIFICATION ===\n")
 cat("Total instances      :", nrow(wbcd), "\n")
 cat("Predictive features  :", ncol(wbcd) - 1, "\n")
 cat("Missing values       :", sum(is.na(wbcd)), "\n")
 cat("\nClass Distribution:\n")
 class_dist <- round(prop.table(table(wbcd$diagnosis)) * 100, 2)
 print(class_dist)
-# Expected: Benign 62.74%, Malignant 37.26%
-
+ 
 cat("\nFeature Summary (first 5 features):\n")
 print(summary(wbcd[, 2:6]))
 
-# ============================================================
-# SECTION 3: STANDARDIZATION (Z-SCORE)
-# ============================================================
-# WHY Z-SCORE not min-max:
-#   - SVM and LR are sensitive to feature scale
-#   - Z-score preserves outliers better than min-max
-#   - Standard in medical ML literature
+ 
 
 preProcValues <- preProcess(wbcd[, -1],
                             method = c("center", "scale"))
@@ -98,24 +83,12 @@ wbcd_final    <- data.frame(diagnosis = wbcd$diagnosis, wbcd_scaled)
 cat("\n=== STANDARDIZATION COMPLETE ===\n")
 cat("Feature means after scaling (should be ~0):\n")
 print(round(colMeans(wbcd_scaled[, 1:5]), 4))
-
-# ============================================================
-# SECTION 4: FEATURE SELECTION — CONTRIBUTION #1
-# ============================================================
-# RESEARCH NOVELTY: Most WBCD papers use all 30 features.
-# We compare THREE feature configurations:
-#   A) Full: all 30 features
-#   B) Correlation-Reduced: remove highly correlated features
-#   C) RFE-Selected: optimal subset by recursive elimination
-# This three-way comparison has NOT been done in prior R studies.
-
-# ── 4A. CORRELATION ANALYSIS ────────────────────────────────
+ 
 cat("\n=== FEATURE SELECTION: CORRELATION ANALYSIS ===\n")
 
 corMatrix <- cor(wbcd_scaled)
 
-# Save correlation heatmap (Figure 1 in paper)
-png("figure1_correlation_heatmap.png",
+ png("figure1_correlation_heatmap.png",
     width = 2800, height = 2400, res = 300)
 corrplot(corMatrix,
          method  = "color",
@@ -130,8 +103,7 @@ corrplot(corMatrix,
 dev.off()
 cat("Figure 1 saved: figure1_correlation_heatmap.png\n")
 
-# Remove features with Pearson correlation > 0.90
-# Threshold 0.90 is standard in medical ML feature selection
+ 
 highCorIdx      <- findCorrelation(corMatrix, cutoff = 0.90)
 removed_features <- names(wbcd_scaled)[highCorIdx]
 
@@ -144,12 +116,7 @@ wbcd_final_reduced <- data.frame(diagnosis = wbcd$diagnosis,
                                  wbcd_reduced)
 
 cat("Features remaining:", ncol(wbcd_reduced), "\n")
-
-# ── 4B. RECURSIVE FEATURE ELIMINATION (RFE) ─────────────────
-# WHY RFE: More principled than correlation filtering.
-# RFE iteratively removes least important features using
-# Random Forest importance scores with 10-fold CV.
-# This finds the OPTIMAL feature count, not just removes redundancy.
+ 
 
 cat("\n=== FEATURE SELECTION: RFE ===\n")
 cat("Running RFE with 10-fold CV (this may take 2-5 minutes)...\n")
@@ -167,7 +134,6 @@ rfe_control <- rfeControl(functions  = rfFuncs,
 cat("\nRFE Results Summary:\n")
 print(rfe_result)
 
-# Save RFE plot (Figure 2 in paper)
 png("figure2_rfe_accuracy_vs_features.png",
     width = 2400, height = 1800, res = 300)
 plot(rfe_result,
@@ -183,19 +149,11 @@ print(best_features)
 wbcd_rfe      <- wbcd_scaled[, best_features]
 wbcd_final_rfe <- data.frame(diagnosis = wbcd$diagnosis, wbcd_rfe)
 
-# ── 4C. Feature Selection Summary ───────────────────────────
-cat("\n=== FEATURE SELECTION SUMMARY ===\n")
+ cat("\n=== FEATURE SELECTION SUMMARY ===\n")
 cat("Full feature set     :", ncol(wbcd_scaled), "features\n")
 cat("Corr-reduced set     :", ncol(wbcd_reduced), "features\n")
 cat("RFE-selected set     :", length(best_features), "features\n")
 
-# ============================================================
-# SECTION 5: TRAIN-TEST SPLIT (STRATIFIED 80/20)
-# ============================================================
-# WHY STRATIFIED: Preserves class ratio in both train and test
-# sets. Critical for imbalanced datasets like WBCD (63/37).
-# WHY 80/20: Standard split used in comparable literature
-# (Naji et al. 2021 used 75/25, Hossin et al. 2023 used 80/20)
 
 split_data <- function(df) {
   idx <- createDataPartition(df$diagnosis, p = 0.80, list = FALSE)
@@ -214,12 +172,7 @@ print(round(prop.table(table(split_full$train$diagnosis)) * 100, 2))
 cat("\nTest class distribution:\n")
 print(round(prop.table(table(split_full$test$diagnosis)) * 100, 2))
 
-# ============================================================
-# SECTION 6: CROSS-VALIDATION SETUP
-# ============================================================
-# WHY 10-FOLD CV: Standard in medical ML.
-# Provides stable performance estimates vs single split.
-# savePredictions="final" allows post-hoc analysis.
+ 
 
 control <- trainControl(
   method          = "cv",
@@ -230,11 +183,7 @@ control <- trainControl(
   verboseIter     = FALSE
 )
 
-# ============================================================
-# SECTION 7: MODEL TRAINING FUNCTION
-# ============================================================
-# Trains all 5 classifiers on any given dataset.
-# Encapsulated as function to run cleanly on 3 feature sets.
+ 
 
 train_all_models <- function(trainData, label = "") {
   cat("\n>>> Training models on:", label, "<<<\n")
@@ -248,8 +197,7 @@ train_all_models <- function(trainData, label = "") {
                 trControl = control,
                 metric    = "ROC")
   
-  # 2. K-Nearest Neighbors (auto-tuned k)
-  cat("  [2/5] KNN...\n")
+   cat("  [2/5] KNN...\n")
   m_knn <- train(diagnosis ~ .,
                  data       = trainData,
                  method     = "knn",
@@ -257,8 +205,7 @@ train_all_models <- function(trainData, label = "") {
                  trControl  = control,
                  metric     = "ROC")
   
-  # 3. Decision Tree (CART with complexity tuning)
-  cat("  [3/5] Decision Tree...\n")
+   cat("  [3/5] Decision Tree...\n")
   m_dt <- train(diagnosis ~ .,
                 data       = trainData,
                 method     = "rpart",
@@ -266,8 +213,7 @@ train_all_models <- function(trainData, label = "") {
                 trControl  = control,
                 metric     = "ROC")
   
-  # 4. Random Forest (ensemble of trees)
-  cat("  [4/5] Random Forest...\n")
+   cat("  [4/5] Random Forest...\n")
   m_rf <- train(diagnosis ~ .,
                 data       = trainData,
                 method     = "rf",
@@ -275,8 +221,7 @@ train_all_models <- function(trainData, label = "") {
                 trControl  = control,
                 metric     = "ROC")
   
-  # 5. SVM with Radial Basis Function kernel
-  cat("  [5/5] SVM (RBF kernel)...\n")
+   cat("  [5/5] SVM (RBF kernel)...\n")
   m_svm <- train(diagnosis ~ .,
                  data       = trainData,
                  method     = "svmRadial",
@@ -288,19 +233,11 @@ train_all_models <- function(trainData, label = "") {
   list(LR = m_lr, KNN = m_knn, DT = m_dt, RF = m_rf, SVM = m_svm)
 }
 
-# Train on all three feature sets
-models_full    <- train_all_models(split_full$train,    "FULL (30 features)")
+ models_full    <- train_all_models(split_full$train,    "FULL (30 features)")
 models_reduced <- train_all_models(split_reduced$train, "CORR-REDUCED features")
 models_rfe     <- train_all_models(split_rfe$train,     "RFE-SELECTED features")
 
-# ============================================================
-# SECTION 8: MODEL EVALUATION FUNCTION — CONTRIBUTION #2
-# ============================================================
-# WHY SENSITIVITY AS PRIMARY: In cancer diagnosis, a false
-# negative (predicting Benign when actually Malignant) leads
-# to missed treatment — potentially fatal. Therefore sensitivity
-# is ranked BEFORE accuracy in our clinical evaluation.
-# This framing is ABSENT from all 5 prior WBCD papers we reviewed.
+
 
 evaluate_models <- function(models, testData, label = "") {
   cat("\n==============================\n")
@@ -310,23 +247,18 @@ evaluate_models <- function(models, testData, label = "") {
   res_list <- lapply(names(models), function(nm) {
     m <- models[[nm]]
     
-    # Predictions
-    pred_class <- predict(m, testData)
+     pred_class <- predict(m, testData)
     pred_prob  <- predict(m, testData, type = "prob")
     
-    # Confusion matrix — positive class is Malignant
-    cm <- confusionMatrix(pred_class,
+     cm <- confusionMatrix(pred_class,
                           testData$diagnosis,
                           positive = "Malignant")
     
-    # ROC and AUC
-    roc_obj <- roc(testData$diagnosis,
+     roc_obj <- roc(testData$diagnosis,
                    pred_prob$Malignant,
                    quiet = TRUE)
     
-    # False negatives = missed cancer cases
-    # In confusion matrix: actual Malignant predicted as Benign
-    fn_count <- cm$table["Benign", "Malignant"]
+ 
     
     data.frame(
       Model       = nm,
@@ -351,8 +283,7 @@ evaluate_models <- function(models, testData, label = "") {
   return(result_df)
 }
 
-# Evaluate all three feature set experiments
-eval_full    <- evaluate_models(models_full,
+ eval_full    <- evaluate_models(models_full,
                                 split_full$test,
                                 "FULL FEATURES (30)")
 eval_reduced <- evaluate_models(models_reduced,
@@ -362,14 +293,6 @@ eval_rfe     <- evaluate_models(models_rfe,
                                 split_rfe$test,
                                 "RFE-SELECTED FEATURES")
 
-# ============================================================
-# SECTION 9: STATISTICAL SIGNIFICANCE TESTING — CONTRIBUTION #3
-# ============================================================
-# WHY THIS IS CRITICAL FOR PUBLICATION:
-# Prior WBCD papers report accuracy numbers but NEVER test
-# if differences between models are statistically significant.
-# We use pairwise t-tests across 10 CV fold results.
-# p < 0.05 = the difference is real, not random variation.
 
 run_significance_tests <- function(models, label = "") {
   cat("\n==============================\n")
@@ -392,8 +315,7 @@ sig_full    <- run_significance_tests(models_full,    "Full Features")
 sig_reduced <- run_significance_tests(models_reduced, "Corr-Reduced")
 sig_rfe     <- run_significance_tests(models_rfe,     "RFE Features")
 
-# Save CV distribution plots (Figure 7 in paper)
-png("figure7_cv_roc_boxplot.png",
+ png("figure7_cv_roc_boxplot.png",
     width = 3000, height = 2000, res = 300)
 bwplot(sig_full$resamples,
        metric = "ROC")
@@ -406,9 +328,6 @@ dotplot(sig_full$resamples,
         metric = "ROC")
 dev.off()
 
-# ============================================================
-# SECTION 10: MULTI-MODEL ROC CURVES — FIGURE 3
-# ============================================================
 
 plot_roc_all <- function(models, testData, title, filename) {
   colors  <- c("blue", "darkgreen", "orange", "red", "purple")
@@ -470,15 +389,7 @@ plot_roc_all(models_rfe,
              "Figure 3c: ROC Curves — RFE-Selected Features",
              "figure3c_roc_rfe.png")
 
-# ============================================================
-# SECTION 11: FEATURE IMPORTANCE — CONTRIBUTION #4
-# ============================================================
-# WHY THIS IS CLINICALLY IMPORTANT:
-# Identifies which cell nucleus measurements matter most for
-# malignancy prediction. Gives oncologists interpretable
-# guidance on which features to prioritize in diagnosis.
 
-# Random Forest importance (most reliable — uses Gini impurity)
 png("figure4a_importance_rf.png",
     width = 2400, height = 2000, res = 300)
 plot(varImp(models_full$RF, scale = TRUE),
@@ -487,8 +398,7 @@ plot(varImp(models_full$RF, scale = TRUE),
 dev.off()
 cat("Figure 4a saved: figure4a_importance_rf.png\n")
 
-# Logistic Regression importance (coefficient magnitudes)
-png("figure4b_importance_lr.png",
+ png("figure4b_importance_lr.png",
     width = 2400, height = 2000, res = 300)
 plot(varImp(models_full$LR, scale = TRUE),
      top  = 15,
@@ -496,8 +406,7 @@ plot(varImp(models_full$LR, scale = TRUE),
 dev.off()
 cat("Figure 4b saved: figure4b_importance_lr.png\n")
 
-# SVM importance
-png("figure4c_importance_svm.png",
+ png("figure4c_importance_svm.png",
     width = 2400, height = 2000, res = 300)
 plot(varImp(models_full$SVM, scale = TRUE),
      top  = 15,
@@ -505,17 +414,12 @@ plot(varImp(models_full$SVM, scale = TRUE),
 dev.off()
 cat("Figure 4c saved: figure4c_importance_svm.png\n")
 
-# Print top 10 features from RF for paper text
-cat("\n=== TOP 10 FEATURES (Random Forest) ===\n")
+ cat("\n=== TOP 10 FEATURES (Random Forest) ===\n")
 rf_imp <- varImp(models_full$RF, scale = TRUE)$importance
 rf_imp_sorted <- rf_imp[order(-rf_imp$Overall), , drop = FALSE]
 print(round(head(rf_imp_sorted, 10), 2))
 
-# ============================================================
-# SECTION 12: CLINICAL EVALUATION PLOTS — CONTRIBUTION #5
-# ============================================================
-
-# ── 12A. Build combined summary table ───────────────────────
+ 
 eval_full$FeatureSet    <- paste0("Full (30)")
 eval_reduced$FeatureSet <- paste0("Corr-Reduced (", ncol(wbcd_reduced), ")")
 eval_rfe$FeatureSet     <- paste0("RFE (", length(best_features), ")")
@@ -526,8 +430,7 @@ cat("\n=== COMPLETE RESULTS SUMMARY ===\n")
 print(final_summary[order(-final_summary$Sensitivity,
                           -final_summary$AUC), ])
 
-# ── 12B. Sensitivity Comparison Bar Chart (Figure 5) ────────
-# PRIMARY CLINICAL FIGURE — shows which model detects most cancers
+ 
 png("figure5_sensitivity_comparison.png",
     width = 3200, height = 2200, res = 300)
 
@@ -598,9 +501,7 @@ ggplot(final_summary,
 dev.off()
 cat("Figure 6 saved: figure6_accuracy_comparison.png\n")
 
-# ── 12D. False Negative Heatmap (Figure 8) ──────────────────
-# MOST CLINICALLY IMPORTANT FIGURE
-# Red = more missed cancer patients = worse clinically
+ 
 png("figure8_false_negative_heatmap.png",
     width = 2800, height = 1800, res = 300)
 
@@ -627,8 +528,7 @@ ggplot(final_summary,
 dev.off()
 cat("Figure 8 saved: figure8_false_negative_heatmap.png\n")
 
-# ── 12E. AUC Comparison Plot (Figure 9) ─────────────────────
-png("figure9_auc_comparison.png",
+ png("figure9_auc_comparison.png",
     width = 3200, height = 2200, res = 300)
 
 ggplot(final_summary,
@@ -655,18 +555,13 @@ ggplot(final_summary,
 dev.off()
 cat("Figure 9 saved: figure9_auc_comparison.png\n")
 
-# ============================================================
-# SECTION 13: FINAL PAPER TABLES — SAVE AS CSV
-# ============================================================
-
-# Table 2: Full results for paper
+ 
 write.csv(final_summary,
           "table2_complete_results.csv",
           row.names = FALSE)
 cat("\nTable 2 saved: table2_complete_results.csv\n")
 
-# Table 3: Best model per feature set
-best_per_set <- final_summary %>%
+ best_per_set <- final_summary %>%
   group_by(FeatureSet) %>%
   slice_max(order_by = Sensitivity, n = 1) %>%
   ungroup()
@@ -677,14 +572,11 @@ write.csv(best_per_set,
           "table3_best_per_featureset.csv",
           row.names = FALSE)
 
-# Table 4: Overall best model
-cat("\n=== BEST OVERALL MODEL (by Sensitivity then AUC) ===\n")
+ cat("\n=== BEST OVERALL MODEL (by Sensitivity then AUC) ===\n")
 best_model <- final_summary[which.max(final_summary$Sensitivity), ]
 print(best_model)
 
-# ============================================================
-# SECTION 14: COMPLETE CONSOLE SUMMARY FOR PAPER WRITING
-# ============================================================
+ 
 
 cat("\n")
 cat("============================================================\n")
@@ -713,8 +605,7 @@ cat("Tables  : table2_complete_results.csv\n")
 cat("          table3_best_per_featureset.csv\n")
 cat("\n=== RESEARCH CODE COMPLETE ===\n")
 cat("All outputs ready for paper writing.\n")
-cat("============================================================\n")
-
+ 
 
 
  
